@@ -2,13 +2,86 @@
 
 import Image from 'next/image'
 import CategoryIcon from './CategoryIcon'
-import { ArrowRight, Banknote, GripVertical, Landmark, UserRound, Repeat2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { ArrowLeftRight, ArrowRight, Banknote, ChevronDown, GripVertical, Landmark, SlidersHorizontal, Tag, UserRound, Repeat2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Account, CategoryRow, RecurringRule, SplitRow, Transaction } from '@/lib/mylife-data'
 import { accountBank, accountOwner } from '@/lib/account-display'
 import {categoryRoot,categoryAppearance} from '@/lib/category-display'
 import { transferLabel } from '@/lib/transfers'
 import './TransactionsList.css'
+
+type CategoryTransactionGroup = {
+  id: string
+  label: string
+  kind: 'expense' | 'income' | 'transfer' | 'adjustment'
+  currency: string
+  color: string
+  category?: CategoryRow
+  entries: Array<{ transaction: Transaction; amount: number }>
+  totalCents: number
+}
+
+function buildCategoryTransactionGroups(transactions: Transaction[], categories: CategoryRow[], allocations: Map<string, SplitRow[]>): CategoryTransactionGroup[] {
+  const groups = new Map<string, CategoryTransactionGroup & { entriesById: Map<string, { transaction: Transaction; cents: number }> }>()
+  const categoryById = new Map(categories.map(category => [category.id, category]))
+  const add = (transaction: Transaction, groupKind: CategoryTransactionGroup['kind'], category: CategoryRow | undefined, cents: number) => {
+    if (cents <= 0) return
+    const currency = transaction.currency.trim() || 'RON'
+    const label = category?.name ?? (groupKind === 'expense' || groupKind === 'income' ? 'Necategorizat' : groupKind === 'transfer' ? 'Transferuri între conturi' : 'Ajustări de sold')
+    const id = `${groupKind}:${category?.id ?? label}:${currency}`
+    let group = groups.get(id)
+    if (!group) {
+      group = {
+        id, label, kind: groupKind, currency, color: category ? categoryAppearance(category).color : '#8d98a8', category,
+        entries: [], totalCents: 0, entriesById: new Map(),
+      }
+      groups.set(id, group)
+    }
+    const entry = group.entriesById.get(transaction.id)
+    if (entry) entry.cents += cents
+    else group.entriesById.set(transaction.id, { transaction, cents })
+    group.totalCents += cents
+  }
+
+  for (const transaction of transactions) {
+    const cents = Math.round(Math.abs(Number(transaction.amount)) * 100)
+    if (!Number.isFinite(cents) || cents <= 0) continue
+    if (transaction.transaction_type === 'transfer') {
+      add(transaction, 'transfer', undefined, cents)
+      continue
+    }
+    if (transaction.transaction_type === 'adjustment') {
+      add(transaction, 'adjustment', undefined, cents)
+      continue
+    }
+    if (transaction.transaction_type !== 'expense' && transaction.transaction_type !== 'income') continue
+
+    const kind = transaction.transaction_type
+    const splits = allocations.get(transaction.id) ?? []
+    if (transaction.is_forecast && transaction.forecast_category_id && !splits.length) {
+      const forecastCategory = categoryById.get(transaction.forecast_category_id)
+      const root = categoryRoot(forecastCategory?.id ?? null, categories) ?? undefined
+      add(transaction, kind, root?.kind === kind ? root : undefined, cents)
+      continue
+    }
+
+    let allocatedCents = 0
+    for (const split of splits) {
+      const splitCents = Math.max(0, Math.round(Number(split.amount) * 100))
+      if (!Number.isFinite(splitCents) || splitCents === 0) continue
+      allocatedCents += splitCents
+      const category = split.category_id ? categoryById.get(split.category_id) : undefined
+      const root = categoryRoot(category?.id ?? null, categories) ?? undefined
+      add(transaction, kind, root?.kind === kind ? root : undefined, splitCents)
+    }
+    if (allocatedCents < cents) add(transaction, kind, undefined, cents - allocatedCents)
+  }
+
+  const rank: Record<CategoryTransactionGroup['kind'], number> = { expense: 0, income: 1, transfer: 2, adjustment: 3 }
+  return [...groups.values()]
+    .map(({ entriesById, ...group }) => ({ ...group, entries: [...entriesById.values()].map(({ transaction, cents }) => ({ transaction, amount: cents / 100 })) }))
+    .sort((a, b) => rank[a.kind] - rank[b.kind] || b.totalCents - a.totalCents || a.label.localeCompare(b.label, 'ro') || a.currency.localeCompare(b.currency))
+}
 
 const normalizeSearchText=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\u2212\u2012\u2013\u2014]/g,'-').toLocaleLowerCase('ro-RO')
 
@@ -55,7 +128,7 @@ function searchExcerpt(text:string,term:string){
   return `${start?'…':''}${text.slice(start,end)}${end<text.length?'…':''}`
 }
 
-export default function TransactionsList({ accounts, transactions, categories, splits, recurringRules = [], emptyMessage = 'Nu există tranzacții disponibile.', onSelect, focusedId, highlightTerm, contextAccountId, contributionAmounts, showDate = true, reorderMode = false, onMove }: {
+export default function TransactionsList({ accounts, transactions, categories, splits, recurringRules = [], emptyMessage = 'Nu există tranzacții disponibile.', onSelect, focusedId, highlightTerm, contextAccountId, contributionAmounts, showDate = true, reorderMode = false, onMove, groupByCategory = false, groupingResetToken, groupStateKey, onGroupExpansionChange, transactionIdSuffix }: {
   accounts: Account[]
   transactions: Transaction[]
   categories: CategoryRow[]
@@ -70,6 +143,11 @@ export default function TransactionsList({ accounts, transactions, categories, s
   contributionAmounts?: Record<string,number>
   reorderMode?: boolean
   onMove?: (draggedId:string,overId:string)=>void
+  groupByCategory?: boolean
+  groupingResetToken?: number
+  groupStateKey?: string
+  onGroupExpansionChange?: (count:number)=>void
+  transactionIdSuffix?: string
 }) {
   const [draggingId,setDraggingId] = useState<string|null>(null)
   const draggingIdRef = useRef<string|null>(null)
@@ -104,24 +182,73 @@ export default function TransactionsList({ accounts, transactions, categories, s
   // for reconciliation and account balances, but show only one row in the
   // household feed. In an account-specific feed, keep the mirror only when
   // its paired primary record is not part of the supplied list.
-  const transactionIds = new Set(transactions.map(tx => tx.id))
-  const visibleTransactions = transactions.filter(tx => {
+  const visibleTransactions = useMemo(() => {
+    const transactionIds = new Set(transactions.map(tx => tx.id))
+    return transactions.filter(tx => {
     if (tx.transaction_type !== 'transfer' || (tx.transfer_mirror !== true && tx.transfer_mirror !== 'true')) return true
     return !!contextAccountId && (!tx.transfer_pair_id || !transactionIds.has(tx.transfer_pair_id))
-  })
+    })
+  }, [contextAccountId, transactions])
 
-  const categoriesById = new Map(categories.map(category => [category.id, category]))
-  const recurringByTransactionId = new Map(recurringRules.filter(rule=>rule.is_active).map(rule=>[rule.source_transaction_id,rule]))
-  const allocations = new Map<string, SplitRow[]>()
-  for (const split of splits) {
-    const rows = allocations.get(split.transaction_id) ?? []
-    rows.push(split)
-    allocations.set(split.transaction_id, rows)
-  }
+  const categoriesById = useMemo(() => new Map(categories.map(category => [category.id, category])), [categories])
+  const recurringByTransactionId = useMemo(() => new Map(recurringRules.filter(rule=>rule.is_active).map(rule=>[rule.source_transaction_id,rule])), [recurringRules])
+  const allocations = useMemo(() => {
+    const result = new Map<string, SplitRow[]>()
+    for (const split of splits) {
+      const rows = result.get(split.transaction_id) ?? []
+      rows.push(split)
+      result.set(split.transaction_id, rows)
+    }
+    return result
+  }, [splits])
+  const categoryGroups = useMemo(() => buildCategoryTransactionGroups(visibleTransactions, categories, allocations), [allocations, categories, visibleTransactions])
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set())
+  useEffect(() => { setExpandedGroups(new Set()) }, [groupStateKey, groupingResetToken])
+  useEffect(() => {
+    if (!groupByCategory || !focusedId) return
+    const matching = categoryGroups.filter(group => group.entries.some(entry => entry.transaction.id === focusedId)).map(group => group.id)
+    if (!matching.length) return
+    setExpandedGroups(current => matching.every(id => current.has(id)) ? current : new Set([...current, ...matching]))
+  }, [categoryGroups, focusedId, groupByCategory])
+  useEffect(() => { onGroupExpansionChange?.(expandedGroups.size) }, [expandedGroups, onGroupExpansionChange])
   const categoryBadge = (id:string|null) => {
     const category=id?categoriesById.get(id):undefined
     const root=categoryRoot(id,categories)
     return {id:id??'uncategorized',root,label:!id?'Fără categorie':!category?'Categorie indisponibilă':category.parent_id?category.name:null}
+  }
+  if (groupByCategory && !reorderMode) {
+    return <div className="transactionCategoryGroups" aria-label="Tranzacții grupate pe categorii">
+      {!categoryGroups.length && <div className="emptyState">{emptyMessage}</div>}
+      {categoryGroups.map(group => {
+        const expanded = expandedGroups.has(group.id)
+        const detailsId = `transaction-category-details-${encodeURIComponent(group.id)}`
+        const total = new Intl.NumberFormat('ro-RO', { style: 'currency', currency: group.currency }).format(group.totalCents / 100)
+        const sign = group.kind === 'expense' ? '−' : group.kind === 'income' ? '+' : ''
+        const groupIcon = group.category ? <CategoryIcon category={group.category} categories={categories}/> : group.kind === 'transfer' ? <ArrowLeftRight size={18} aria-hidden="true"/> : group.kind === 'adjustment' ? <SlidersHorizontal size={18} aria-hidden="true"/> : <Tag size={18} aria-hidden="true"/>
+        const groupVerb = group.kind === 'transfer' ? 'transferuri' : group.kind === 'adjustment' ? 'ajustări' : 'tranzacții'
+        return <section className={`transactionCategoryGroup ${group.entries.length > 1 ? 'hasMultiple' : ''} ${group.entries.length > 2 ? 'hasThree' : ''} ${expanded ? 'isExpanded' : ''}`} key={group.id} style={{ '--group-accent': group.color } as React.CSSProperties}>
+          <span className="transactionCategoryStackLayer" aria-hidden="true"/>
+          <span className="transactionCategoryStackLayer second" aria-hidden="true"/>
+          <button type="button" className="transactionCategoryGroupHeader" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpandedGroups(current => {
+            const next = new Set(current)
+            if (next.has(group.id)) next.delete(group.id)
+            else next.add(group.id)
+            return next
+          })}>
+            <span className="transactionCategoryGroupMain">
+              <span className="transactionCategoryGroupIcon">{groupIcon}</span>
+              <span className="transactionCategoryGroupLabel"><strong>{group.label}</strong><small>{group.entries.length} {groupVerb} · apasă pentru detalii</small></span>
+            </span>
+            <span className={`transactionCategoryGroupTotal ${group.kind === 'income' ? 'income' : group.kind === 'expense' ? 'expense' : ''}`}>{sign}{total}<ChevronDown size={17} aria-hidden="true"/></span>
+          </button>
+          <div className="transactionCategoryGroupDetails" id={detailsId} aria-hidden={!expanded} inert={!expanded}>
+            <div className="transactionCategoryGroupDetailsInner">
+              <TransactionsList accounts={accounts} transactions={group.entries.map(entry => entry.transaction)} categories={categories} splits={splits} recurringRules={recurringRules} emptyMessage={emptyMessage} onSelect={onSelect} focusedId={focusedId} highlightTerm={highlightTerm} contextAccountId={contextAccountId} contributionAmounts={Object.fromEntries(group.entries.map(entry => [entry.transaction.id, entry.amount]))} showDate={showDate} transactionIdSuffix={encodeURIComponent(group.id)}/>
+            </div>
+          </div>
+        </section>
+      })}
+    </div>
   }
   return <div className="listPanel transactionList">
     {!visibleTransactions.length && <div className="emptyState">{emptyMessage}</div>}
@@ -159,7 +286,7 @@ export default function TransactionsList({ accounts, transactions, categories, s
       const forecast=tx.is_forecast===true
       const recurringRule=recurringByTransactionId.get(tx.id)
       const recurringLabel=recurringRule?.frequency==='weekly'?'Săptămânal':recurringRule?.frequency==='quarterly'?'La 3 luni':'Lunar'
-      const row = <button type="button" className={`listRow transactionRow ${route ? 'transactionRow-transfer' : ''} ${unseen ? 'transactionRow-unseen' : ''} ${forecast?'transactionRow-forecast':''} ${focusedId === tx.id ? 'transactionFocused' : ''}`} id={`transaction-${tx.id}`} key={tx.id} tabIndex={reorderMode||forecast?-1:0} aria-disabled={reorderMode||forecast||undefined} onClick={event => { if(!reorderMode&&!forecast){ onSelect(tx); if(event.detail>0)event.currentTarget.blur() } }}>
+      const row = <button type="button" className={`listRow transactionRow ${route ? 'transactionRow-transfer' : ''} ${unseen ? 'transactionRow-unseen' : ''} ${forecast?'transactionRow-forecast':''} ${focusedId === tx.id ? 'transactionFocused' : ''}`} id={`transaction-${tx.id}${transactionIdSuffix?`-${transactionIdSuffix}`:''}`} data-transaction-id={tx.id} key={tx.id} tabIndex={reorderMode||forecast?-1:0} aria-disabled={reorderMode||forecast||undefined} onClick={event => { if(!reorderMode&&!forecast){ onSelect(tx); if(event.detail>0)event.currentTarget.blur() } }}>
         {route ? <span className="transactionTransferAccounts">
           <AccountIdentity account={account} direction="Din contul"/>
           <ArrowRight className="transactionTransferArrow" size={18} aria-hidden="true"/>
