@@ -33,6 +33,7 @@ import {
   ListTree,
   ReceiptText,
   HandCoins,
+  Layers,
   GripVertical,
   Check,
   RotateCcw,
@@ -94,6 +95,11 @@ const nav = [
   ['family', 'Familie', Users],
   ['notes', 'Notițe', NotebookPen],
 ] as const
+
+function scrollToTransactionRow(transactionId: string) {
+  const row = Array.from(document.querySelectorAll<HTMLElement>('.transactionRow[data-transaction-id]')).find(item => item.dataset.transactionId === transactionId)
+  row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
 
 export default function MyLifeApp({ developmentAccess = false, initialData = null }: { developmentAccess?: boolean; initialData?: MyLifeData | null }) {
   const openMyLifeChat = () => window.open('https://chatgpt.com/c/6aaa7be2-2820-83eb-a8c5-d90d5b9d9cc7', '_blank', 'noopener,noreferrer')
@@ -499,7 +505,11 @@ function FinanceModule({ data, loading, accounts, transactions, target, onOpenDo
   const timelineTransactions=useMemo(()=>[...transactions,...forecasts],[transactions,forecasts])
   const monthlyTransactions = useMemo(() => timelineTransactions.filter(tx => bucharestDay(new Date(tx.transaction_date)).startsWith(calendarMonth)), [timelineTransactions, calendarMonth])
   const monthLabel = new Date(`${calendarMonth}-01T12:00:00Z`).toLocaleDateString('ro-RO', {month:'long',year:'numeric',timeZone:'UTC'})
-  useEffect(() => { if (target) document.getElementById(`transaction-${target.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [target])
+  useEffect(() => {
+    if (!target) return
+    const timer = window.setTimeout(() => scrollToTransactionRow(target.id), 80)
+    return () => window.clearTimeout(timer)
+  }, [target])
   const [transactionSearchDraft,setTransactionSearchDraft]=useState('')
   const [transactionSearchTerm,setTransactionSearchTerm]=useState('')
   const [transactionSearchIndex,setTransactionSearchIndex]=useState(0)
@@ -545,7 +555,7 @@ function FinanceModule({ data, loading, accounts, transactions, target, onOpenDo
   },[calendarMonth,focusTransactionSearchResult,transactionSearchResults,transactionSearchTerm])
   useEffect(()=>{
     if(!transactionSearchFocusedId)return
-    const timer=window.setTimeout(()=>document.getElementById(`transaction-${transactionSearchFocusedId}`)?.scrollIntoView({block:'center',behavior:'smooth'}),80)
+    const timer=window.setTimeout(()=>scrollToTransactionRow(transactionSearchFocusedId),80)
     return()=>window.clearTimeout(timer)
   },[selectedDay,transactionSearchFocusedId])
   const moveTransactionSearch=(direction:number)=>{
@@ -571,9 +581,11 @@ function FinanceModule({ data, loading, accounts, transactions, target, onOpenDo
     </>}
   </div>
   const [reorderIds,setReorderIds]=useState<string[]|null>(null)
+  const [expandedCategoryCount,setExpandedCategoryCount]=useState(0)
+  const [groupingResetToken,setGroupingResetToken]=useState(0)
   const [savingOrder,setSavingOrder]=useState(false)
   const [orderError,setOrderError]=useState('')
-  useEffect(()=>{setReorderIds(null);setOrderError('')},[selectedDay])
+  useEffect(()=>{setReorderIds(null);setOrderError('');setExpandedCategoryCount(0)},[selectedDay])
   const chronologicalDailyTransactions = useMemo(() => sortDailyTransactions(timelineTransactions.filter((tx) => bucharestDay(new Date(tx.transaction_date)) === selectedDay)), [timelineTransactions, selectedDay])
   const dailyTransactions = useMemo(() => {
     if(!reorderIds)return chronologicalDailyTransactions
@@ -603,7 +615,8 @@ function FinanceModule({ data, loading, accounts, transactions, target, onOpenDo
       <button type="button" className="financeOrderButton secondary" disabled={savingOrder} onClick={()=>void saveDayOrder(true)}><RotateCcw size={16}/><span>Cele mai noi</span></button>
       <button type="button" className="financeOrderButton primary" disabled={savingOrder} onClick={()=>void saveDayOrder(false)}><Check size={16}/><span>{savingOrder?'Se salvează…':'Gata'}</span></button>
     </> : <>
-      {chronologicalDailyTransactions.length>1&&<button type="button" className="financeOrderButton" disabled={data?.source!=='live'} onClick={()=>{setOrderError('');setReorderIds(chronologicalDailyTransactions.map(transaction=>transaction.id))}}><GripVertical size={16}/><span>Ordonează</span></button>}
+      {chronologicalDailyTransactions.length>1&&<button type="button" className="financeOrderButton" disabled={data?.source!=='live'} onClick={()=>{setOrderError('');setGroupingResetToken(value=>value+1);setExpandedCategoryCount(0);setReorderIds(chronologicalDailyTransactions.map(transaction=>transaction.id))}}><GripVertical size={16}/><span>Ordonează</span></button>}
+      {chronologicalDailyTransactions.length>0&&<button type="button" className="financeOrderButton secondary" aria-label="Regrupează toate categoriile" title="Regrupează toate categoriile" disabled={!expandedCategoryCount} onClick={()=>{setGroupingResetToken(value=>value+1);setExpandedCategoryCount(0)}}><Layers size={16}/><span>Regrupează</span></button>}
       {addTransactionAction}
     </>}
   </div> : addTransactionAction
@@ -639,7 +652,7 @@ function FinanceModule({ data, loading, accounts, transactions, target, onOpenDo
           {selectedDay && <DailyTransactionSummary action={dayActions} dateLabel={selectedDayLabel} transactions={dailyTransactions} loading={loading}/>}
           {!selectedDay && addTransactionAction}
           {orderError&&<div className="financeOrderError" role="alert">{orderError}</div>}
-          {!selectedDay ? <div className="emptyState">Selectează o zi din calendar pentru a vedea tranzacțiile.</div> : loading ? <div className="emptyState" role="status">Se încarcă tranzacțiile…</div> : <TransactionsList categories={data?.categories??[]} splits={data?.splits??[]} recurringRules={data?.recurringRules??[]} accounts={accounts} transactions={dailyTransactions} showDate={false} onSelect={transaction => setDetailId(transaction.id)} focusedId={transactionSearchFocusedId??target?.id} highlightTerm={transactionSearchFocusedId?transactionSearchTerm:undefined} reorderMode={Boolean(reorderIds)} onMove={(draggedId,overId)=>setReorderIds(current=>current?moveTransactionId(current,draggedId,overId):current)} emptyMessage="Nu există tranzacții în ziua selectată."/>}
+          {!selectedDay ? <div className="emptyState">Selectează o zi din calendar pentru a vedea tranzacțiile.</div> : loading ? <div className="emptyState" role="status">Se încarcă tranzacțiile…</div> : <TransactionsList categories={data?.categories??[]} splits={data?.splits??[]} recurringRules={data?.recurringRules??[]} accounts={accounts} transactions={dailyTransactions} showDate={false} onSelect={transaction => setDetailId(transaction.id)} focusedId={transactionSearchFocusedId??target?.id} highlightTerm={transactionSearchFocusedId?transactionSearchTerm:undefined} reorderMode={Boolean(reorderIds)} onMove={(draggedId,overId)=>setReorderIds(current=>current?moveTransactionId(current,draggedId,overId):current)} groupByCategory={!reorderIds} groupingResetToken={groupingResetToken} groupStateKey={selectedDay} onGroupExpansionChange={setExpandedCategoryCount} emptyMessage="Nu există tranzacții în ziua selectată."/>}
         </>
       ) : (
         <FinanceOverview data={data} loading={loading} onAccounts={()=>{setAccountRecord(null);setTab('accounts')}} onLoans={()=>setTab('loans')} onReports={()=>setTab('reports')}/>
