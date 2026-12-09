@@ -51,6 +51,49 @@
 .transactionList .transactionRow-forecast{cursor:default;opacity:.64;background:linear-gradient(90deg,rgba(196,167,255,.075),rgba(255,255,255,.015));border-style:dashed}.transactionList .transactionRow-forecast:hover{background:linear-gradient(90deg,rgba(196,167,255,.075),rgba(255,255,255,.015))}.transactionList .transactionRow-forecast .transactionRowAmount{color:#c4a7ff}.transactionList .transactionForecastBadge{display:inline-flex!important;align-items:center;gap:5px;width:max-content;margin:0;padding:3px 7px;border:1px solid rgba(196,167,255,.4);border-radius:999px;background:rgba(196,167,255,.12);color:#d8c8ff!important;font-size:9px!important;font-weight:750;line-height:1.35!important}
 .transactionList .transactionRecurringBadge{display:inline-flex!important;align-items:center;gap:5px;width:max-content;margin:0;padding:3px 7px;border:1px solid rgba(196,167,255,.4);border-radius:999px;background:rgba(196,167,255,.12);color:#d8c8ff!important;font-size:9px!important;font-weight:800;line-height:1.35!important;letter-spacing:.01em}.transactionRecurringBadge svg{flex:0 0 auto}
 
+.transactionCategoryGroups{display:grid;gap:12px;margin:0 8px 18px}
+.transactionCategoryGroup{position:relative;isolation:isolate;margin:0 4px 5px}
+.transactionCategoryStackLayer{display:none;position:absolute;z-index:-1;top:5px;left:8px;right:8px;height:100%;border:1px solid var(--line);border-radius:16px;background:var(--panel);transform:translateY(3px) scale(.99);transition:transform .24s cubic-bezier(.2,.8,.2,1),opacity .2s ease}
+.transactionCategoryGroup.hasMultiple>.transactionCategoryStackLayer{display:block}
+.transactionCategoryStackLayer.second{top:9px;left:15px;right:15px;opacity:.62;transform:translateY(4px) scale(.98)}
+.transactionCategoryGroup.hasThree>.transactionCategoryStackLayer.second{display:block}
+.transactionCategoryGroupHeader{position:relative;z-index:1;display:flex;width:100%;min-height:78px;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--text);text-align:left;cursor:pointer;transition:background .18s ease,border-color .18s ease,transform .2s ease}
+.transactionCategoryGroupHeader:hover{background:#16263a;border-color:color-mix(in srgb,var(--group-accent,#8d98a8) 44%,var(--line))}
+.transactionCategoryGroupHeader:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.transactionCategoryGroupMain{display:flex;align-items:center;gap:12px;min-width:0}
+.transactionCategoryGroupIcon{display:grid;width:40px;height:40px;flex:0 0 40px;place-items:center;border:1px solid color-mix(in srgb,var(--group-accent,#8d98a8) 38%,transparent);border-radius:12px;background:color-mix(in srgb,var(--group-accent,#8d98a8) 16%,var(--panel));color:var(--group-accent,#8d98a8)}
+.transactionCategoryGroupIcon .categoryIcon{width:24px!important;height:24px!important;background:transparent!important}
+.transactionCategoryGroupIcon .categoryIcon svg{width:20px;height:20px}
+.transactionCategoryGroupLabel{min-width:0}
+.transactionCategoryGroupLabel strong,.transactionCategoryGroupLabel small{display:block}
+.transactionCategoryGroupLabel strong{font-size:14px;font-weight:750;letter-spacing:-.01em}
+.transactionCategoryGroupLabel small{margin-top:3px;color:var(--muted);font-size:11px}
+.transactionCategoryGroupTotal{display:flex;flex:0 0 auto;align-items:center;gap:7px;color:var(--text);font-size:14px;font-weight:750;font-variant-numeric:tabular-nums;white-space:nowrap}
+.transactionCategoryGroupTotal.expense{color:#ff8797}
+.transactionCategoryGroupTotal.income{color:#6bddad}
+.transactionCategoryGroupTotal svg{color:var(--muted);transition:transform .22s ease}
+.transactionCategoryGroup.isExpanded .transactionCategoryGroupTotal svg{transform:rotate(180deg)}
+.transactionCategoryGroup.isExpanded .transactionCategoryStackLayer{opacity:0;transform:translateY(-2px) scale(.99)}
+.transactionCategoryGroupDetails{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.2,.8,.2,1)}
+.transactionCategoryGroup.isExpanded .transactionCategoryGroupDetails{grid-template-rows:1fr}
+.transactionCategoryGroupDetailsInner{min-height:0;overflow:hidden}
+.transactionCategoryGroupDetails .transactionList{display:grid;gap:7px;margin:9px 0 0 20px;overflow:visible;border:0;border-left:2px solid color-mix(in srgb,var(--group-accent,#8d98a8) 55%,transparent);border-radius:0;background:transparent;padding:0 0 0 10px}
+.transactionCategoryGroupDetails .transactionRow{min-height:54px;margin:0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.transactionCategoryGroupDetails .transactionRow:last-child{border-bottom:1px solid var(--line)}
+@media(max-width:600px){
+  .transactionCategoryGroups{gap:10px;margin:0 2px 16px}
+  .transactionCategoryGroupHeader{min-height:74px;gap:7px;padding:11px 10px}
+  .transactionCategoryGroupMain{gap:9px}
+  .transactionCategoryGroupIcon{width:36px;height:36px;flex-basis:36px}
+  .transactionCategoryGroupLabel strong{font-size:13px}
+  .transactionCategoryGroupLabel small{font-size:10px}
+  .transactionCategoryGroupTotal{gap:3px;font-size:12px}
+  .transactionCategoryGroupTotal svg{width:15px;height:15px}
+  .transactionCategoryGroupDetails .transactionList{margin-left:10px;padding-left:7px}
+  .transactionCategoryGroupDetails .transactionRow{padding:10px}
+}
+@media(prefers-reduced-motion:reduce){.transactionCategoryStackLayer,.transactionCategoryGroupHeader,.transactionCategoryGroupTotal svg,.transactionCategoryGroupDetails{transition:none!important}}
+
 
 .transactionReorderItem{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:stretch;border-bottom:1px solid var(--line);background:var(--panel)}
 .transactionReorderItem:last-child{border-bottom:0}
