@@ -205,8 +205,10 @@ export default function TransactionsList({ accounts, transactions, categories, s
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set())
   useEffect(() => { setExpandedGroups(new Set()) }, [groupStateKey, groupingResetToken])
   useEffect(() => {
-    if (!groupByCategory || !focusedId) return
-    const matching = categoryGroups.filter(group => group.entries.some(entry => entry.transaction.id === focusedId)).map(group => group.id)
+    if (!groupByCategory) return
+    const matching = categoryGroups.filter(group => group.entries.some(({ transaction }) =>
+      transaction.id === focusedId || transaction.unseen === true || transaction.unseen === 'true'
+    )).map(group => group.id)
     if (!matching.length) return
     setExpandedGroups(current => matching.every(id => current.has(id)) ? current : new Set([...current, ...matching]))
   }, [categoryGroups, focusedId, groupByCategory])
